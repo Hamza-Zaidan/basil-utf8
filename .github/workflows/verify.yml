@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ZIG_VERSION: "0.17.1"
+
+jobs:
+  verify:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install Zig
+        run: |
+          cd "$RUNNER_TEMP"
+
+          archive="zig-x86_64-linux-${ZIG_VERSION}"
+
+          curl -fsSL --retry 3 \
+            "https://ziglang.org/download/${ZIG_VERSION}/${archive}.tar.xz" \
+            -o zig.tar.xz
+
+          echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  zig.tar.xz" \
+            | sha256sum -c -
+
+          tar -xf zig.tar.xz
+
+          echo "$RUNNER_TEMP/$archive" >> "$GITHUB_PATH"
+
+      - name: Verify Zig version
+        run: |
+          zig version
+          test "$(zig version)" = "$ZIG_VERSION"
+
+      - name: Check formatting
+        run: |
+          zig fmt --check \
+            build.zig \
+            build.zig.zon \
+            src \
+            tests \
+            bench
+
+      - name: Unit tests
+        run: bash scripts/test_all.sh
+
+      - name: SIMD conformance
+        run: bash scripts/conformance.sh
+
+      - name: Scalar conformance
+        run: CPU_MODEL=baseline bash scripts/conformance.sh
+
+      - name: Verify benchmark implementation
+        run: |
+          export CPU=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+
+          bash scripts/bench_source.sh \
+            --benchmark_filter='^mixed/125/63/'
