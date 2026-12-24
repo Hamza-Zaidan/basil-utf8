@@ -44,7 +44,12 @@ exe.root_module.addImport(
 ```
 
 SIMD acceleration currently requires the LLVM backend.
-Set `.use_llvm = true` when creating the consuming artifact.
+(Support for Zig's self hosted backends is planned)
+
+Builds without LLVM fall back to scalar validation.
+
+To enable SIMD acceleration, set `.use_llvm = true`
+when creating the consuming artifact.
 
 ## Usage
 
