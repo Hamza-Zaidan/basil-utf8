@@ -7,14 +7,13 @@
 
 SIMD accelerated UTF-8 validation for Zig.
 
-I originally wrote this library while working on a WebSocket
-implementation in Zig. I needed to validate UTF-8 across fragmented
-messages while avoiding an additional traversal of the payload
-after unmasking it.
+Built out of a WebSocket implementation where fragmented frames
+need UTF-8 validation after unmasking without traversing the payload
+twice.
 
 Basil supports complete inputs, incremental validation and custom
-data sources that allow validation to be combined with other
-operations in a single pass.
+data sources that fuse validation with other operations in a single
+pass.
 
 ```zig
 const utf8 = @import("basil-utf8");
@@ -26,21 +25,21 @@ pub fn main() !void {
 
 ## Features
 
-- Zero heap allocations.
-- No external runtime dependencies.
-- SIMD backend selection at compile time.
-- SIMD acceleration without LLVM on x86_64.
-- Scalar fallback.
-- Incremental validation across arbitrary chunk boundaries.
-- Four bytes of persistent state per validator.
-- Custom data sources with support for in place transformations.
-- No input padding or alignment requirements for ordinary slices.
+- Zero heap allocations
+- No external runtime dependencies
+- SIMD backend selection at compile time
+- SIMD acceleration without LLVM on x86_64
+- Scalar fallback
+- Incremental validation across arbitrary chunk boundaries
+- Four bytes of persistent state per validator
+- Custom data sources with support for in place transformations
+- No input padding or alignment requirements for ordinary slices
 
 ## Installation
 
 Requires Zig 0.17.1.
 
-Run the following command from your project directory.
+Run this from your project directory.
 
 ```sh
 zig fetch --save=basil_utf8 https://github.com/Hamza-Zaidan/basil-utf8/archive/refs/tags/v1.0.0.tar.gz
@@ -170,17 +169,13 @@ Use a separate validator for each independent stream.
 
 ## Custom sources
 
-`validateSource` and `Validator.updateSource` allow applications
-to supply bytes through a custom loading function.
+`validateSource` and `Validator.updateSource` read bytes through a
+custom load function.
 
-This is useful when an application already needs to transform
-the input before validating it.
-
-For example, a WebSocket server normally has to unmask a payload,
-store the decoded bytes and traverse them again to validate UTF-8.
-
-A custom source allows the decoded vector to be passed directly
-to the validator during unmasking.
+WebSocket payloads are masked with a 4 byte rolling key. Normally
+you unmask into a buffer and then validate the decoded bytes, which
+reads the payload twice. A custom source lets the validator pull
+bytes through the mask operation directly.
 
 ### WebSocket example
 
@@ -532,13 +527,13 @@ Basil validates UTF-8 according to
 
 It rejects the following malformed sequences.
 
-- Unexpected continuation bytes.
-- Missing continuation bytes.
-- Invalid leading bytes.
-- Overlong encodings.
-- Encoded surrogate code points.
-- Code points above U+10FFFF.
-- Truncated sequences.
+- Unexpected continuation bytes
+- Missing continuation bytes
+- Invalid leading bytes
+- Overlong encodings
+- Encoded surrogate code points
+- Code points above U+10FFFF
+- Truncated sequences
 
 Basil accepts all Unicode scalar values, including Unicode
 noncharacters and embedded null bytes.
@@ -603,17 +598,15 @@ Run the extended conformance suite.
 
 The suite includes the following checks.
 
-- Every possible byte string of length zero through four.
-- Streaming transitions and chunk partitions.
-- Every byte pair crossing a vector boundary from each
-  valid or incomplete UTF-8 state.
-- Differential validation against an independent reference
-  implementation and Zig's standard library.
-- SIMD boundaries and memory alignment.
-- ASCII transitions.
-- Randomized mutations and fragmentation.
-- Guard page tests on Linux.
-- Custom source access patterns.
+- Every possible byte string of length zero through four
+- Streaming transitions and chunk partitions
+- Every byte pair crossing a vector boundary from each valid or incomplete UTF-8 state
+- Differential validation against an independent reference implementation and Zig's standard library
+- SIMD boundaries and memory alignment
+- ASCII transitions
+- Randomized mutations and fragmentation
+- Guard page tests on Linux
+- Custom source access patterns
 
 The exhaustive short input test covers **4,311,810,305 distinct
 byte strings**.
@@ -682,9 +675,9 @@ LLVM=false ./scripts/differential.sh src/utf8.zig
 The differential suite compares validation results against
 the following implementations.
 
-- Python's strict UTF-8 decoder.
-- Zig's standard library.
-- simdutf 9.6.0.
+- Python's strict UTF-8 decoder
+- Zig's standard library
+- simdutf 9.6.0
 
 It also checks incremental validation, fused unmasking,
 transformed output and memory writes surrounding the input
@@ -804,14 +797,14 @@ masked UTF-8 payloads.
 
 **Separate**
 
-1. Load and unmask the payload.
-2. Store the decoded bytes.
-3. Validate the decoded payload using `Validator.update()`.
+1. Load and unmask the payload
+2. Store the decoded bytes
+3. Validate the decoded payload using `Validator.update()`
 
 **Fused**
 
-1. Load and unmask the payload through `Validator.updateSource()`.
-2. Store and validate the decoded bytes during the same traversal.
+1. Load and unmask the payload through `Validator.updateSource()`
+2. Store and validate the decoded bytes during the same traversal
 
 Both implementations perform the same transformation, preserve
 validation state across frames and call `finish()` at the end
@@ -827,15 +820,15 @@ Small frames may benefit from separate processing.
 
 ### Measurement methodology
 
-- Optimized release builds.
-- Execution pinned to a logical CPU.
-- Identical input contents across implementations.
-- Deterministic input generation.
-- Fifteen repetitions per configuration.
-- Randomized execution order.
-- Input preparation outside the measured region.
-- Output verification before measurement.
-- Median execution times and coefficients of variation.
+- Optimized release builds
+- Execution pinned to a logical CPU
+- Identical input contents across implementations
+- Deterministic input generation
+- Fifteen repetitions per configuration
+- Randomized execution order
+- Input preparation outside the measured region
+- Output verification before measurement
+- Median execution times and coefficients of variation
 
 Performance depends on the CPU, compiler backend, memory
 hierarchy, input distribution, message size and chunk boundaries.
@@ -897,13 +890,13 @@ are welcome.
 When reporting an issue, please include the following
 information where applicable.
 
-- Zig version.
-- Operating system.
-- CPU architecture and model.
-- Compiler backend.
-- Optimization mode.
-- Selected SIMD backend and width.
-- A minimal reproducible example.
+- Zig version
+- Operating system
+- CPU architecture and model
+- Compiler backend
+- Optimization mode
+- Selected SIMD backend and width
+- A minimal reproducible example
 
 For validation errors, include the original input bytes
 in hexadecimal when possible.
