@@ -2,7 +2,13 @@
 
 .{
     .name = .basil_utf8,
-    .version = "0.1.0",
+    .version = "1.0.0",
+    .dependencies = .{
+        .benchmark = .{
+            .url = "git+https://github.com/allyourcodebase/benchmark#52841d1f80687a06eb7f13594d909922dfe5e617",
+            .hash = "benchmark-1.9.5-YtTVVfUSAAC3aoZ5MEeePoUSFF-2ibbAcC1-tOqAhZDa",
+        },
+    },
     .minimum_zig_version = "0.17.1",
     .paths = .{
         "build.zig",

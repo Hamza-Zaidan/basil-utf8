@@ -52,3 +52,43 @@ test "ASCII cannot complete a pending sequence" {
         v.update(&ascii),
     );
 }
+test "short slices match Zig at every byte and vector boundary" {
+    const pattern = "Aé€🌍";
+
+    const probes = [_]u8{
+        0x00, 0x7f, 0x80, 0x8f,
+        0x90, 0x9f, 0xa0, 0xbf,
+        0xc0, 0xc2, 0xe0, 0xed,
+        0xf0, 0xf4, 0xf5, 0xff,
+    };
+
+    var buf: [260]u8 = undefined;
+
+    for (0..buf.len + 1) |n| {
+        const s = buf[0..n];
+        const end = n - n % pattern.len;
+
+        for (s[0..end], 0..) |*b, i|
+            b.* = pattern[i % pattern.len];
+
+        @memset(s[end..], 'a');
+        try utf8.validate(s);
+
+        for (s) |*b| {
+            const original = b.*;
+
+            for (probes) |probe| {
+                b.* = probe;
+
+                const ok = if (utf8.validate(s)) true else |_| false;
+
+                try std.testing.expectEqual(
+                    std.unicode.utf8ValidateSlice(s),
+                    ok,
+                );
+            }
+
+            b.* = original;
+        }
+    }
+}

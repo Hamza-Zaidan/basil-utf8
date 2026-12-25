@@ -2,64 +2,162 @@
 
 import csv
 import json
+import math
 import statistics as st
 import sys
+from collections import defaultdict
+from pathlib import Path
 
-with open(sys.argv[1]) as f:
+if len(sys.argv) != 2:
+    sys.exit("Usage: python3 bench/summary.py RESULTS.json")
+
+
+path = Path(sys.argv[1])
+
+if path.is_dir():
+    files = list(path.glob("*.json"))
+
+    if len(files) != 1:
+        sys.exit("Pass the specific Google Benchmark JSON file")
+
+    path = files[0]
+
+
+with path.open(encoding="utf-8") as f:
     data = json.load(f)
+
 
 ctx = data["context"]
 
-if ctx["library_build_type"] != "release":
-    raise SystemExit("Expected a Release build of Google Benchmark")
+if ctx.get("library_build_type") != "release":
+    sys.exit("Expected a Release build of Google Benchmark")
 
-rows = {}
+
+pairs = {
+    "validation": ("simdutf8", "pure"),
+    "unmask": ("separate", "fused"),
+}
+
+groups = defaultdict(dict)
+
 
 for b in data["benchmarks"]:
-    if b["run_type"] != "iteration":
-        continue
+    name = b.get("run_name", b["name"])
 
-    kind, n, frame, path, _ = b["run_name"].split("/")
+    if b.get("error_occurred") or b.get("skipped"):
+        sys.exit(f"{name}: {b.get('error_message', 'failed or skipped')}")
 
-    if b["time_unit"] != "ns" or b.get("error_occurred"):
-        raise SystemExit("Invalid benchmark measurement")
+    parts = name.split("/")
 
-    key = (kind, int(n), int(frame))
+    if len(parts) == 5:
+        kind, n, frame, method, clock = parts
 
-    rows.setdefault(key, {}).setdefault(path, []).append(b["real_time"])
+        suite = "unmask"
+        frame = int(frame)
 
-out = csv.writer(sys.stdout)
+    elif len(parts) == 4:
+        kind, method, n, clock = parts
+
+        suite = "validation"
+        frame = 0
+
+    else:
+        sys.exit(f"Unexpected benchmark name: {name}")
+
+    if method not in pairs[suite] or clock != "real_time":
+        sys.exit(f"Unexpected benchmark: {name}")
+
+    if b["time_unit"] != "ns" or b["repetitions"] != 15:
+        sys.exit(f"{name}: expected nanoseconds and 15 repetitions")
+
+    key = (suite, kind, int(n), frame)
+
+    row = groups[key].setdefault(
+        method,
+        {"samples": []},
+    )
+
+    value = b["real_time"]
+
+    if b["run_type"] == "iteration":
+        row["samples"].append(value)
+
+    elif b.get("aggregate_name") in ("median", "cv"):
+        row[b["aggregate_name"]] = value
+
+
+def stats(row, key):
+    values = row["samples"]
+
+    if values:
+        if len(values) != 15 or any(not math.isfinite(v) or v <= 0 for v in values):
+            sys.exit(f"Invalid samples for {key}")
+
+        return (
+            st.median(values),
+            100 * st.stdev(values) / st.mean(values),
+        )
+
+    # Support Google Benchmark aggregate only output.
+    if "median" not in row or "cv" not in row:
+        sys.exit(f"Missing median or CV for {key}")
+
+    return row["median"], 100 * row["cv"]
+
+
+if not groups:
+    sys.exit("No benchmark results")
+
+
+rows = []
+
+for key, methods in sorted(groups.items()):
+    suite, kind, n, frame = key
+
+    base, test = pairs[suite]
+
+    if set(methods) != {base, test}:
+        sys.exit(f"Incomplete comparison for {key}")
+
+    a, ca = stats(methods[base], key)
+    b, cb = stats(methods[test], key)
+
+    if not all(math.isfinite(x) for x in (a, b, ca, cb)) or min(a, b) <= 0:
+        sys.exit(f"Invalid measurements for {key}")
+
+    rows.append(
+        [
+            suite,
+            kind,
+            n,
+            frame or "",
+            base,
+            "basil" if test == "pure" else test,
+            round(a, 3),
+            round(b, 3),
+            round(a / b, 3),
+            round(ca, 2),
+            round(cb, 2),
+        ]
+    )
+
+
+out = csv.writer(sys.stdout, lineterminator="\n")
 
 out.writerow(
     [
+        "suite",
         "input",
         "bytes",
         "frame",
-        "separate_ns",
-        "fused_ns",
+        "baseline",
+        "candidate",
+        "baseline_ns",
+        "candidate_ns",
         "speedup",
-        "separate_cv_pct",
-        "fused_cv_pct",
+        "baseline_cv_pct",
+        "candidate_cv_pct",
     ]
 )
 
-for key, paths in sorted(rows.items()):
-    a = paths["separate"]
-    b = paths["fused"]
-
-    if len(a) != 15 or len(b) != 15:
-        raise SystemExit("Expected 15 runs per implementation")
-
-    x = st.median(a)
-    y = st.median(b)
-
-    out.writerow(
-        [
-            *key,
-            round(x, 2),
-            round(y, 2),
-            round(x / y, 3),
-            round(100 * st.stdev(a) / st.mean(a), 2),
-            round(100 * st.stdev(b) / st.mean(b), 2),
-        ]
-    )
+out.writerows(rows)

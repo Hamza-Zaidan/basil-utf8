@@ -218,14 +218,36 @@ test "compiled backend and vector width match this target" {
     const cpu = builtin.cpu;
 
     const expected: simd.Backend =
-        if (builtin.zig_backend == .stage2_llvm)
-            utf8.forCpu(cpu) orelse .scalar
-        else
-            .scalar;
+        switch (builtin.zig_backend) {
+            .stage2_llvm => utf8.forCpu(cpu) orelse .scalar,
+
+            .stage2_x86_64 => if (cpu.has(.x86, .ssse3))
+                .x86
+            else
+                .scalar,
+
+            else => .scalar,
+        };
 
     try equal(expected, simd.backend);
 
     const w = simd.width;
+
+    if (builtin.zig_backend == .stage2_x86_64 and
+        expected == .x86)
+    {
+        const can_use_avx2 =
+            cpu.has(.x86, .avx2) and
+            !cpu.has(.x86, .prefer_128_bit);
+
+        try equal(
+            @as(
+                usize,
+                if (can_use_avx2) 32 else 16,
+            ),
+            w,
+        );
+    }
 
     try expect(@popCount(w) == 1);
 
@@ -247,7 +269,10 @@ test "compiled backend and vector width match this target" {
         .loongarch => try equal(
             @as(
                 usize,
-                if (cpu.has(.loongarch, .lasx)) 32 else 16,
+                if (cpu.has(.loongarch, .lasx))
+                    32
+                else
+                    16,
             ),
             w,
         ),
@@ -255,7 +280,9 @@ test "compiled backend and vector width match this target" {
         .x86,
         .rvv,
         .sve,
-        => try expect(w == 16 or w == 32 or w == 64),
+        => try expect(
+            w == 16 or w == 32 or w == 64,
+        ),
     }
 }
 

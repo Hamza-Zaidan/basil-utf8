@@ -8,85 +8,11 @@ const V = utf8.Validator;
 const expect = std.testing.expect;
 const equal = std.testing.expectEqual;
 
-fn ok(result: utf8.UTF8Error!void) bool {
-    result catch return false;
-    return true;
-}
+const oracle = @import("oracle.zig");
 
-const State = enum {
-    ready,
-
-    one,
-    two,
-    three,
-
-    e0,
-    ed,
-    f0,
-    f4,
-
-    bad,
-
-    fn next(s: State, b: u8) State {
-        if (s == .ready) {
-            return switch (b) {
-                0x00...0x7F => .ready,
-
-                0xC2...0xDF => .one,
-
-                0xE0 => .e0,
-                0xED => .ed,
-
-                0xE1...0xEC,
-                0xEE...0xEF,
-                => .two,
-
-                0xF0 => .f0,
-                0xF4 => .f4,
-
-                0xF1...0xF3 => .three,
-
-                else => .bad,
-            };
-        }
-
-        if (b < 0x80 or b > 0xBF)
-            return .bad;
-
-        return switch (s) {
-            .one => .ready,
-            .two => .one,
-            .three => .two,
-
-            // Prevent overlong three byte encodings.
-            .e0 => if (b >= 0xA0) .one else .bad,
-
-            // Reject UTF-16 surrogate code points.
-            .ed => if (b <= 0x9F) .one else .bad,
-
-            // Prevent overlong four byte encodings.
-            .f0 => if (b >= 0x90) .two else .bad,
-
-            // Reject values above U+10FFFF.
-            .f4 => if (b <= 0x8F) .two else .bad,
-
-            else => .bad,
-        };
-    }
-};
-
-fn reference(bytes: []const u8) State {
-    var state: State = .ready;
-
-    for (bytes) |b| {
-        state = state.next(b);
-
-        if (state == .bad)
-            break;
-    }
-
-    return state;
-}
+const ok = oracle.ok;
+const State = oracle.State;
+const reference = oracle.reference;
 
 test "exhaustive one-shot UTF-8, lengths 0 to 4" {
     const counts = [_]u64{
@@ -460,5 +386,49 @@ test "custom source reads each byte once across masked updates" {
         }
 
         try v.finish();
+    }
+}
+// One representative of every non-failed UTF-8 state.
+//
+// The two arbitrary bytes straddle a vector boundary.
+// Streaming validation splits at the same position.
+//
+// A following ASCII byte exposes unfinished sequences.
+test "all byte pairs crossing a block from each UTF-8 state" {
+    const w: usize = @max(16, utf8.simd.width);
+
+    const prefixes = [_][]const u8{
+        "",
+        "\xC2",
+        "\xE1",
+        "\xF1",
+        "\xE0",
+        "\xED",
+        "\xF0",
+        "\xF4",
+    };
+
+    for (prefixes) |prefix| {
+        var buf: [2 * w]u8 = @splat('a');
+
+        @memcpy(
+            buf[w - 1 - prefix.len .. w - 1],
+            prefix,
+        );
+
+        for (0..256) |a| {
+            buf[w - 1] = @intCast(a);
+
+            for (0..256) |b| {
+                buf[w] = @intCast(b);
+
+                try compare(&buf, w);
+
+                try compare(
+                    buf[0 .. w + 1],
+                    w,
+                );
+            }
+        }
     }
 }

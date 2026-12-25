@@ -22,16 +22,32 @@ using Byte = std::uint8_t;
 using Fn = bool (*)(const Byte *, Byte *, size_t, size_t, const Byte *);
 
 extern "C" {
-bool fused(const Byte *, Byte *, size_t, size_t, const Byte *);
+bool source_fused(const Byte *, Byte *, size_t, size_t, const Byte *);
 
-bool separate(const Byte *, Byte *, size_t, size_t, const Byte *);
+bool source_separate(const Byte *, Byte *, size_t, size_t, const Byte *);
 
-const char *source_backend();
-size_t source_width();
+const char *backend();
+size_t width();
+
+const char *simd_name() { return backend(); }
+
+bool simdutf_valid(const Byte *data, size_t n) {
+	return simdutf::validate_utf8(reinterpret_cast<const char *>(data), n);
+}
+
+__attribute__((weak)) bool fused(const Byte *in, Byte *out, size_t n,
+								 size_t frame, const Byte *keys) {
+	return source_fused(in, out, n, frame, keys);
+}
+
+__attribute__((weak)) bool separate(const Byte *in, Byte *out, size_t n,
+									size_t frame, const Byte *keys) {
+	return source_separate(in, out, n, frame, keys);
+}
 }
 
 extern "C" {
-bool pure_validate(const Byte *, size_t);
+bool basil(const Byte *, size_t);
 }
 
 struct Sample {
@@ -60,15 +76,15 @@ struct Sample {
 
 		std::memcpy(expected.data() + off, text.data(), n);
 
-		for (Fn fn : {separate, fused}) {
+		for (Fn fn : {source_separate, source_fused}) {
 			for (size_t i = 0; i < n; ++i)
 				out[off + i] = Byte(~text[i]);
 
 			if (run(fn) != valid || (valid && out != expected)) {
 
 				std::cerr << "Verification failed, n=" << n << " frame=" << f
-						  << " slot=" << slot << " fused=" << (fn == fused)
-						  << '\n';
+						  << " slot=" << slot
+						  << " fused=" << (fn == source_fused) << '\n';
 
 				std::exit(1);
 			}
@@ -88,8 +104,8 @@ void add(std::string name, const std::string &text, size_t frame) {
 
 	name += "/" + std::to_string(text.size()) + "/" + std::to_string(frame);
 
-	for (Fn fn : {separate, fused}) {
-		auto label = name + (fn == fused ? "/fused" : "/separate");
+	for (Fn fn : {source_separate, source_fused}) {
+		auto label = name + (fn == source_fused ? "/fused" : "/separate");
 
 		benchmark::RegisterBenchmark(label.c_str(), [=](benchmark::State &s) {
 			size_t i = 0;
@@ -112,9 +128,9 @@ int main(int argc, char **argv) {
 	if (benchmark::ReportUnrecognizedArguments(argc, argv))
 		return 1;
 
-	benchmark::AddCustomContext("basil_backend", source_backend());
+	benchmark::AddCustomContext("basil_backend", backend());
 
-	benchmark::AddCustomContext("basil_width", std::to_string(source_width()));
+	benchmark::AddCustomContext("basil_width", std::to_string(width()));
 
 	for (size_t f : {1, 2, 3, 4, 31, 63, 125, 4096}) {
 		std::string p(f - 1, 'a');
@@ -167,8 +183,7 @@ int main(int argc, char **argv) {
 						 std::to_string(n);
 			benchmark::RegisterBenchmark(label, [data, n](benchmark::State &s) {
 				for (auto _ : s) {
-					if (!pure_validate(
-							reinterpret_cast<const Byte *>(data->data()), n))
+					if (!basil(reinterpret_cast<const Byte *>(data->data()), n))
 						std::abort();
 					benchmark::ClobberMemory();
 				}

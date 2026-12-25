@@ -1,27 +1,28 @@
-name: CI
+name: Verify
 
 on:
   push:
-    branches:
-      - main
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "15 3 * * 1"
 
 permissions:
   contents: read
 
-concurrency:
-  group: verify-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  ZIG_VERSION: "0.17.1"
-
 jobs:
   verify:
-    name: Build and test
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
+
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - native
+          - self-hosted
+          - cross
+          - fuzz
 
     steps:
       - name: Checkout
@@ -29,14 +30,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Zig
+      - name: Install Zig 0.17.1
         run: |
           cd "$RUNNER_TEMP"
 
-          archive="zig-x86_64-linux-${ZIG_VERSION}"
-
           curl -fsSL --retry 3 \
-            "https://ziglang.org/download/${ZIG_VERSION}/${archive}.tar.xz" \
+            https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz \
             -o zig.tar.xz
 
           echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  zig.tar.xz" \
@@ -44,34 +43,79 @@ jobs:
 
           tar -xf zig.tar.xz
 
-          echo "$RUNNER_TEMP/$archive" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.17.1" >> "$GITHUB_PATH"
 
-      - name: Verify Zig version
+      - name: Install Google Benchmark
         run: |
-          zig version
-          test "$(zig version)" = "$ZIG_VERSION"
+          sudo apt-get update
+          sudo apt-get install -y libbenchmark-dev
 
-      - name: Check formatting
+      - name: Unit and conformance tests
+        if: matrix.suite == 'native'
         run: |
-          zig fmt --check \
-            build.zig \
-            build.zig.zon \
-            src \
-            tests \
-            bench
+          zig fmt --check src tests bench build.zig
 
-      - name: Unit tests
-        run: bash scripts/test_all.sh
+          bash scripts/test_all.sh
 
-      - name: SIMD conformance
-        run: bash scripts/conformance.sh
+          bash scripts/conformance.sh
 
-      - name: Scalar conformance
-        run: CPU_MODEL=baseline bash scripts/conformance.sh
+          CPU_MODEL=baseline bash scripts/conformance.sh
 
-      - name: Verify benchmark implementation
+          bash scripts/differential.sh src/utf8.zig
+
+      - name: Self-hosted x86-64
+        if: matrix.suite == 'self-hosted'
+        run: |
+          bash scripts/self_hosted.sh
+
+          LLVM=false bash scripts/differential.sh src/utf8.zig
+
+      - name: Cross-architecture execution
+        if: matrix.suite == 'cross'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user
+
+          bash scripts/cross.sh
+
+          if grep -qw avx512vbmi /proc/cpuinfo &&
+             grep -qw avx512bw /proc/cpuinfo; then
+              bash scripts/cross.sh avx512
+          fi
+
+      - name: Differential fuzzing
+        if: matrix.suite == 'fuzz'
+        run: |
+          limit=100K
+
+          if [[ $GITHUB_EVENT_NAME == schedule ]]; then
+              limit=1M
+          fi
+
+          zig build test \
+            -Dsuite=fuzz \
+            -Doptimize=ReleaseSafe \
+            --fuzz="$limit" \
+            --summary all
+
+          zig build test \
+            -Dsuite=fuzz \
+            -Dcpu=baseline \
+            -Doptimize=ReleaseSafe \
+            --fuzz="$limit" \
+            --summary all
+
+      - name: Benchmark
+        if: matrix.suite == 'native' && github.event_name == 'workflow_dispatch'
         run: |
           export CPU=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
 
-          bash scripts/bench_source.sh \
-            --benchmark_filter='^mixed/125/63/'
+          bash scripts/bench.sh src/utf8.zig
+
+      - name: Preserve benchmark results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.suite == 'native' && github.event_name == 'workflow_dispatch'
+        with:
+          name: benchmark-${{ github.sha }}
+          path: bench-results/
+          if-no-files-found: error
