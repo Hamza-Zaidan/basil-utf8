@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// simdutf8 (Apache-2.0) is used here for benchmark comparison only.
+// simdutf (Apache-2.0) is used here for benchmark comparison only.
 // See https://github.com/simdutf/simdutf
 
 #include <benchmark/benchmark.h>
@@ -125,6 +125,12 @@ void add(std::string name, const std::string &text, size_t frame) {
 int main(int argc, char **argv) {
 	benchmark::Initialize(&argc, argv);
 
+	const auto &impl = simdutf::get_active_implementation();
+	benchmark::AddCustomContext("simdutf_implementation",
+								std::string(impl->name()));
+	benchmark::AddCustomContext("simdutf_description",
+								std::string(impl->description()));
+
 	if (benchmark::ReportUnrecognizedArguments(argc, argv))
 		return 1;
 
@@ -179,7 +185,7 @@ int main(int argc, char **argv) {
 			text.resize(n, 'a');
 
 			auto data = std::make_shared<std::string>(text);
-			auto label = std::string(mixed ? "mixed" : "ascii") + "/pure/" +
+			auto label = std::string(mixed ? "mixed" : "ascii") + "/basil/" +
 						 std::to_string(n);
 			benchmark::RegisterBenchmark(label, [data, n](benchmark::State &s) {
 				for (auto _ : s) {
@@ -203,7 +209,7 @@ int main(int argc, char **argv) {
 			text.resize(n, 'a');
 
 			auto data = std::make_shared<std::string>(text);
-			auto label = std::string(mixed ? "mixed" : "ascii") + "/simdutf8/" +
+			auto label = std::string(mixed ? "mixed" : "ascii") + "/simdutf/" +
 						 std::to_string(n);
 			benchmark::RegisterBenchmark(label, [data, n](benchmark::State &s) {
 				for (auto _ : s) {

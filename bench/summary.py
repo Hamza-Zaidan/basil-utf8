@@ -34,7 +34,7 @@ if ctx.get("library_build_type") != "release":
 
 
 pairs = {
-    "validation": ("simdutf8", "pure"),
+    "validation": ("simdutf", "basil"),
     "unmask": ("separate", "fused"),
 }
 
@@ -132,7 +132,7 @@ for key, methods in sorted(groups.items()):
             n,
             frame or "",
             base,
-            "basil" if test == "pure" else test,
+            test,
             round(a, 3),
             round(b, 3),
             round(a / b, 3),

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # SPDX-License-Identifier: MIT
-# simdutf8 (Apache-2.0) is used here for benchmark comparison only.
+# simdutf (Apache-2.0) is used here for benchmark comparison only.
 # See https://github.com/simdutf/simdutf
 
 set -euo pipefail
@@ -29,7 +29,7 @@ if [[ ! -f "$d/simdutf.o" ]]; then
         rm "$d/simdutf.zip"
     fi
 
-    g++ -std=c++17 -O2 -DNDEBUG -fno-lto \
+    g++ -std=c++17 -O3 -DNDEBUG -fno-lto \
         -I"$d" \
         -c "$d/simdutf.cpp" \
         -o "$d/simdutf.o"

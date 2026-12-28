@@ -726,22 +726,17 @@ unmasking and validation.
 
 ### Running the benchmarks
 
-Select an available logical CPU.
+Select an available logical CPU. The benchmark build uses Zig's
+LLVM backend.
 
 ```sh
-CPU=2 LLVM=true ./scripts/bench_source.sh
-```
-
-Run the benchmarks without LLVM.
-
-```sh
-CPU=2 LLVM=false ./scripts/bench_source.sh
+CPU=2 ./scripts/bench_source.sh
 ```
 
 A custom UTF-8 document can also be supplied.
 
 ```sh
-CPU=2 LLVM=true CORPUS=example.json ./scripts/bench_source.sh
+CPU=2 CORPUS=example.json ./scripts/bench_source.sh
 ```
 
 Replace `2` with a logical CPU available on your system.
@@ -835,6 +830,47 @@ hierarchy, input distribution, message size and chunk boundaries.
 
 The benchmark implementations are available in
 [bench](bench).
+
+### Results
+
+These are single machine measurements from one x86_64 run and
+should be taken with a grain of salt. They are not a claim that
+Basil is generally faster than simdutf. The harness and raw
+output are included so anyone can reproduce and critique them.
+
+Environment. Zig 0.17.1, LLVM backend, `-OReleaseFast`,
+`basil_backend = x86`, `basil_width = 32`, simdutf 9.5.1
+`haswell` AVX2 baseline, one pinned logical CPU, 15 repetitions
+with random interleaving, median reported. ASLR was enabled
+during this run, so results may contain additional noise.
+
+Validation of Basil vs simdutf. Speedup greater than `1.0`
+means Basil is faster.
+
+| input |  32 B | 125 B | 4 KiB | 64 KiB | 1 MiB |
+| ----- | ----: | ----: | ----: | -----: | ----: |
+| ASCII | 3.59x | 2.79x | 1.13x |  0.85x | 0.78x |
+| mixed | 2.41x | 1.55x | 1.18x |  1.18x | 1.17x |
+
+Fused unmask and validate vs separate passes, same library.
+Speedup greater than `1.0` means fused is faster.
+
+| input |  32 B |   4 KiB frames | whole payload frames | 63 byte frames |
+| ----- | ----: | -------------: | -------------------: | -------------: |
+| mixed | 1.56x | 1.38x to 1.39x |       1.42x to 1.47x | 0.78x to 0.82x |
+| ASCII | 1.54x |  1.0x to 1.09x |       1.25x to 1.29x |     about 1.0x |
+
+Notes.
+
+- Rows near `1.0` are within noise. CV is under about 2% for
+  most rows and up to about 3.8% for a few.
+- Fused is slower on mixed 63 byte frames because custom sources
+  must load each byte once and cannot use the slice overlapping
+  end optimization.
+- Only the LLVM backend was measured. The native x86_64 compiler
+  backend is not benchmarked here.
+- simdutf is used as a benchmark comparison only and is not a
+  dependency.
 
 ## Implementation
 

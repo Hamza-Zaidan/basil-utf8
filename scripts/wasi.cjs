@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 
+// Node WASI runner for wasm32-wasi test binaries.
+// Invoked by scripts/cross.sh with the path to the compiled test wasm file.
+
 const { WASI } = require("node:wasi");
 const { readFileSync } = require("node:fs");
 
